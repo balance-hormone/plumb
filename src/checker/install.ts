@@ -11,10 +11,13 @@ import type {
   Bot,
   ProjectMembership,
 } from '@medplum/fhirtypes';
-import { PLUMB_SYSTEM } from '../project.js';
+import { CHECKER_KEY, PLUMB_SYSTEM } from '../project.js';
 
 /** How `push` finds its checker bot again, whatever it is named. */
-export const CHECKER_IDENTIFIER = { system: PLUMB_SYSTEM, value: 'checker' };
+export const CHECKER_IDENTIFIER = { system: PLUMB_SYSTEM, value: CHECKER_KEY };
+
+// The policy carries the bot's identifier as its tag, so a listing reads it as Plumb's.
+const CHECKER_TAG = { system: PLUMB_SYSTEM, code: CHECKER_KEY };
 
 export const findChecker = async (medplum: MedplumClient) => {
   const found = await medplum.searchResources('Bot', {
@@ -72,6 +75,7 @@ export async function installChecker(
   const filename = checkerFilename(options.code, options.version);
   const policy: AccessPolicy = {
     resourceType: 'AccessPolicy',
+    meta: { tag: [CHECKER_TAG] },
     name: 'plumb-checker (read-only)',
     resource: [...new Set([...options.resourceTypes, 'StructureDefinition'])]
       .sort()
@@ -141,8 +145,18 @@ async function updatePolicy(medplum: MedplumClient, bot: Bot, policy: AccessPoli
     });
     return true;
   }
-  if (JSON.stringify(current.resource) === JSON.stringify(policy.resource)) return false;
-  await medplum.updateResource({ ...current, resource: policy.resource });
+  const tagged = current.meta?.tag?.some(
+    (t) => t.system === CHECKER_TAG.system && t.code === CHECKER_TAG.code,
+  );
+  if (tagged && JSON.stringify(current.resource) === JSON.stringify(policy.resource)) return false;
+  await medplum.updateResource({
+    ...current,
+    meta: {
+      ...current.meta,
+      tag: [...(current.meta?.tag ?? []).filter((t) => t.system !== PLUMB_SYSTEM), CHECKER_TAG],
+    },
+    resource: policy.resource,
+  });
   return true;
 }
 

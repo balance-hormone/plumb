@@ -402,6 +402,9 @@ async function withMemberships(
   return clients;
 }
 
+/** The tag of Plumb's checker bot's policy, as its bot's identifier: never a config key. */
+export const CHECKER_KEY = 'checker';
+
 export const tagOf = (resource: Resource) =>
   resource.meta?.tag?.find((t) => t.system === PLUMB_SYSTEM)?.code;
 
@@ -443,10 +446,11 @@ export function planPolicies(
     if (planned) plan.changes.push(planned);
   }
   // A tagged policy whose key left the config is listed, and deleted only with --prune.
+  // The checker's is Plumb's own, kept by the checker step.
   const kept = options.prune ? {} : { kept: true as const };
   plan.changes.push(
     ...[...tagged]
-      .filter(([key]) => !Object.hasOwn(policies, key))
+      .filter(([key]) => key !== CHECKER_KEY && !Object.hasOwn(policies, key))
       .flatMap(([key, found]) =>
         found.map((p) => ({ kind: '-' as const, type, key, id: p.id as string, ...kept })),
       ),

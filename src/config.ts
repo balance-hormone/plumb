@@ -1028,6 +1028,14 @@ function checkAccessPolicies(accessPolicies: unknown): ConfigError[] {
       errors.push(notObject(at));
       continue;
     }
+    if (key === 'checker') {
+      errors.push({
+        code: 'invalid-type',
+        path: at,
+        message: `"${at}" is the key of Plumb's own checker policy.`,
+      });
+      continue;
+    }
     const name = typeof policy.name === 'string' ? policy.name : key;
     const other = names.get(name);
     if (other !== undefined) {

@@ -163,6 +163,16 @@ describe('planPolicies', () => {
     expect(planSummary(pruned)).toBe('plan: 0 to create, 0 to update, 1 to remove');
   });
 
+  test("never lists the checker bot's policy for removal, even with prune", () => {
+    const checker = held('c', {
+      name: 'plumb-checker (read-only)',
+      meta: { tag: [tag('checker')] },
+    });
+    const config: ProjectConfig = { accessPolicies: {} };
+    expect(planPolicies(config, [checker]).changes).toEqual([]);
+    expect(planPolicies(config, [checker], { prune: true }).changes).toEqual([]);
+  });
+
   test("never touches an untagged policy with a key's name, unless adopted", () => {
     const untagged = held('u', { name: 'clinician', resource: [{ resourceType: '*' }] });
     const config: ProjectConfig = {

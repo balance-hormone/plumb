@@ -591,7 +591,10 @@ Done in 76.4s
 ```
 
 - **checker** installs or updates the checker bot and its AccessPolicy, and
-  redeploys it only when Plumb's version or the bundle changes.
+  redeploys it only when Plumb's version or the bundle changes. The policy
+  carries Plumb's tag `checker`, as the bot its identifier, so the key
+  `checker` is reserved in `bots` and `project.accessPolicies`, and
+  `--prune` never removes it.
 - **plan** compares the selected profiles, and the extensions and parents
   they depend on, with what the project holds. A URL the project already
   holds is updated in place, never added again (that would shadow it). A

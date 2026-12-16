@@ -14,6 +14,7 @@ import { checkerInput } from '../../src/checker/input.js';
 import { CHECKER_IDENTIFIER, CHECKER_TIMEOUT } from '../../src/checker/install.js';
 import { loadProfiles } from '../../src/loader.js';
 import { fetchPackages, lockedPackages } from '../../src/packages.js';
+import { PLUMB_SYSTEM } from '../../src/project.js';
 import { type PushOptions, push } from '../../src/push.js';
 import { connect, server } from './medplum.js';
 import { linkProject, newProject, type TestProject } from './setup.js';
@@ -73,6 +74,7 @@ describe.skipIf(!server)('push installs the checker bot', { timeout: 60_000 }, (
       { resourceType: 'Patient', interaction: READ },
       { resourceType: 'StructureDefinition', interaction: READ },
     ]);
+    expect(policy.meta?.tag).toContainEqual({ system: PLUMB_SYSTEM, code: 'checker' });
   });
 
   test('a second push changes nothing', async () => {
@@ -86,6 +88,17 @@ describe.skipIf(!server)('push installs the checker bot', { timeout: 60_000 }, (
     const after = await installed();
     expect(after.bot.meta?.versionId).toBe(before.bot.meta?.versionId);
     expect(after.policy.meta?.versionId).toBe(before.policy.meta?.versionId);
+  });
+
+  // Checkers installed before 0.24.0 hold an untagged policy, which a listing reads as nobody's.
+  test('a push tags an untagged checker policy, and keeps its id', async () => {
+    const { medplum, policy } = await installed();
+    await medplum.updateResource({ ...policy, meta: { ...policy.meta, tag: [] } });
+    expect((await push(options)).checker?.status).toBe('updated');
+    const after = await installed();
+    expect(after.policy.id).toBe(policy.id);
+    expect(after.policy.meta?.tag).toContainEqual({ system: PLUMB_SYSTEM, code: 'checker' });
+    expect((await push(options)).checker?.status).toBe('unchanged');
   });
 
   // A checker installed before it had a timeout ran on the Lambda's default of 10 seconds.
