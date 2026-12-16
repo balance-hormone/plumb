@@ -709,6 +709,34 @@ describe('project', () => {
   });
 });
 
+test('policy parameters: each needs a policy, a safe value and a name no other begins', () => {
+  const result = withBehaviour(`bots: {
+    a: { file: './a.cjs', policy: 'reminder-sender', parameters: { grant1: 'Patient', grant2: 'Task' } },
+    b: { file: './b.cjs', parameters: { grant1: 'Patient' } },
+    c: { file: './c.cjs', policy: 'reminder-sender', parameters: { g: 'Patient', g1: 'Task', '1x': 'A', q: 'say "hi"' } },
+    d: { file: './d.cjs', policy: 'reminder-sender', parameters: { pro: 'Patient' } },
+  }`);
+  expect(paths(result)).toEqual([
+    ['invalid-bot', 'bots.b.parameters'],
+    ['invalid-bot', 'bots.c.parameters.g'],
+    ['invalid-bot', 'bots.c.parameters.g1'],
+    ['invalid-bot', 'bots.c.parameters.1x'],
+    ['invalid-bot', 'bots.c.parameters.q'],
+    ['invalid-bot', 'bots.d.parameters.pro'],
+  ]);
+  expect(
+    paths(
+      withProject(`{
+      accessPolicies: { machine: {} },
+      clients: { ci: { accessPolicy: 'machine', parameters: { grant1: 'Patient' } }, app: { parameters: { patient: 'x' } } },
+    }`),
+    ),
+  ).toEqual([
+    ['invalid-type', 'project.clients.app.parameters'],
+    ['invalid-type', 'project.clients.app.parameters.patient'],
+  ]);
+});
+
 const withBehaviour = (fields: string) =>
   load({
     'plumb.config.ts': `export default { igs: [], profiles: [], out: './out', project: {

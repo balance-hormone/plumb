@@ -18,6 +18,7 @@ import {
   type AccessPolicyEntry,
   lockdownWarnings,
   type PlumbConfig,
+  type PolicyParameters,
   type ProjectConfig,
 } from './config.js';
 
@@ -74,6 +75,7 @@ export type ProjectChange =
       key: string;
       /** The key of the membership's policy. */
       accessPolicy?: string;
+      parameters?: PolicyParameters;
       admin: boolean;
     }
   | {
@@ -86,6 +88,7 @@ export type ProjectChange =
       fields: string[];
       adopt?: true;
       accessPolicy?: string;
+      parameters?: PolicyParameters;
       admin: boolean;
     }
   | {
@@ -208,7 +211,8 @@ export async function planProject(
   plan.warnings.push(
     `strictMode ${strict ? 'on' : 'off; only a super admin can turn it on'}, features: ${current.features?.join(', ') || 'none'}`,
   );
-  const own = medplum.getProjectMembership()?.accessPolicy?.reference;
+  const ownMembership = medplum.getProjectMembership();
+  const own = (ownMembership?.accessPolicy ?? ownMembership?.access?.[0]?.policy)?.reference;
   const ownKey = held.find((p) => own === `AccessPolicy/${p.id}`);
   plan.warnings.push(...lockdownWarnings(project, ownKey && tagOf(ownKey)).map((w) => w.message));
   const links = current.link?.length ?? 0;
@@ -605,6 +609,7 @@ function planClient(
   const type = 'ClientApplication';
   const desired = {
     ...(config.accessPolicy ? { accessPolicy: config.accessPolicy } : {}),
+    ...(config.accessPolicy && config.parameters ? { parameters: config.parameters } : {}),
     admin: config.admin === true,
   };
   if (!current) return { kind: '+', type, key, ...desired };
@@ -613,14 +618,9 @@ function planClient(
     const message = `${type} "${key}" has no ProjectMembership; delete it, then push again.`;
     return { code: 'client-without-membership', message };
   }
-  const policy = config.accessPolicy && policyIds[config.accessPolicy];
-  // A policy this plan creates has no id yet, so a membership naming it always changes.
-  const policyChanged = config.accessPolicy
-    ? !policy || membership.accessPolicy?.reference !== `AccessPolicy/${policy}`
-    : membership.accessPolicy !== undefined;
   const fields = [
     client.name !== key && 'name',
-    policyChanged && 'accessPolicy',
+    bindingChanged(membership, config.accessPolicy, config.parameters, policyIds) && 'accessPolicy',
     (membership.admin === true) !== desired.admin && 'admin',
   ].filter((f) => typeof f === 'string');
   if (fields.length === 0 && !adopt) return undefined;
@@ -747,7 +747,7 @@ async function createClient(
 ): Promise<string> {
   const created = await medplum.post<ClientApplication>(
     `admin/projects/${medplum.getProject()?.id}/client`,
-    { name: change.key, ...(accessPolicy ? { accessPolicy } : {}) },
+    { name: change.key, ...(accessPolicy && !change.parameters ? { accessPolicy } : {}) },
   );
   const id = created.id as string;
   const membership = await medplum.searchOne('ProjectMembership', {
@@ -781,16 +781,75 @@ async function updateClient(
     await medplum.updateResource(withPlumbTag({ ...client, name: change.key }, change.key, client));
   }
   if (change.fields.some((f) => f === 'accessPolicy' || f === 'admin')) {
-    const { accessPolicy: _, ...membership } = await medplum.readResource(
-      'ProjectMembership',
+    await writeMembership(
+      medplum,
       change.membership,
+      accessPolicy,
+      change.parameters,
+      change.admin,
     );
-    await medplum.updateResource({
-      ...membership,
-      ...(accessPolicy ? { accessPolicy } : {}),
-      admin: change.admin,
-    });
   }
+}
+
+/**
+ * A membership's policy as the config binds it: `accessPolicy`, or, with
+ * parameters, one `access` entry carrying them in name order.
+ */
+function binding(
+  policy: Reference<AccessPolicy> | undefined,
+  parameters: PolicyParameters | undefined,
+): Pick<ProjectMembership, 'accessPolicy' | 'access'> {
+  if (!policy) return {};
+  if (!parameters) return { accessPolicy: policy };
+  const names = Object.keys(parameters).sort();
+  return {
+    access: [{ policy, parameter: names.map((name) => ({ name, valueString: parameters[name] })) }],
+  };
+}
+
+const bindingText = ({
+  accessPolicy,
+  access,
+}: Pick<ProjectMembership, 'accessPolicy' | 'access'>) =>
+  JSON.stringify([
+    accessPolicy?.reference,
+    (access ?? []).map((a) => [
+      a.policy?.reference,
+      (a.parameter ?? []).map((p) => [p.name, p.valueString ?? p.valueReference?.reference]),
+    ]),
+  ]);
+
+/**
+ * Whether a membership's policy or parameters differ from the config's. A
+ * policy this plan creates has no id yet, so a membership naming it always
+ * changes.
+ */
+export function bindingChanged(
+  membership: ProjectMembership,
+  key: string | undefined,
+  parameters: PolicyParameters | undefined,
+  policyIds: Record<string, string>,
+): boolean {
+  const id = key && policyIds[key];
+  if (key && !id) return true;
+  const policy = id ? { reference: `AccessPolicy/${id}` } : undefined;
+  return bindingText(binding(policy, parameters)) !== bindingText(membership);
+}
+
+/** Sets a membership's policy, parameters and `admin`, replacing whatever policy it held. */
+export async function writeMembership(
+  medplum: MedplumClient,
+  id: string,
+  policy: Reference<AccessPolicy> | undefined,
+  parameters: PolicyParameters | undefined,
+  admin: boolean,
+): Promise<void> {
+  const {
+    accessPolicy: _,
+    access: __,
+    ...membership
+  } = await medplum.readResource('ProjectMembership', id);
+  await medplum.updateResource({ ...membership, ...binding(policy, parameters), admin });
 }
 
 /** The plan step's line: what it will write. */

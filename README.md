@@ -933,6 +933,14 @@ export default defineConfig({
 - **Keys, not ids.** Policies and clients are named by a key, and a client or
   default access policy names its policy by key. Ids differ per environment
   and never appear in the config.
+- **One policy, many memberships.** A bot or client may give `parameters`
+  beside its policy key: values for the policy's `%name` variables. Its
+  membership then holds the policy as an `access` entry with them, so one
+  policy serves memberships that need different values. Medplum replaces
+  each `%name` anywhere in the policy's text, so a variable can stand for a
+  resource type (`{ resourceType: '%grant1' }`); one left unset names no type
+  and grants nothing. A value may hold no `"` or `\`, and no name may begin
+  another, or Medplum's own `profile` and `patient`.
 - **An AccessPolicy is Medplum's own shape,** less `id` and `meta`, typed from
   `@medplum/fhirtypes`; its `name` is the key unless given.
 - **A setting's type follows its value:** a string is `valueString`, a boolean

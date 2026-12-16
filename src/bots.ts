@@ -5,14 +5,16 @@ import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { deepEquals, type MedplumClient, type PatchOperation } from '@medplum/core';
 import type { AccessPolicy, Bot, Project, ProjectMembership, Reference } from '@medplum/fhirtypes';
-import type { BotConfig } from './config.js';
+import type { BotConfig, PolicyParameters } from './config.js';
 import {
   type Blocked,
+  bindingChanged,
   claim,
   PLUMB_SYSTEM,
   type ProjectOptions,
   searchAll,
   tagOf,
+  writeMembership,
 } from './project.js';
 
 // @medplum/fhirtypes 5.1.0 has no rawBody on Bot.
@@ -39,6 +41,7 @@ export type BotChange =
       bot: BotFields;
       /** The key of the membership's policy. */
       policy?: string;
+      parameters?: PolicyParameters;
       admin: boolean;
       deploy: Deploy;
     }
@@ -54,6 +57,7 @@ export type BotChange =
       /** The Bot as the config wants it, keeping what Plumb does not manage. */
       bot: BotFields;
       policy?: string;
+      parameters?: PolicyParameters;
       admin: boolean;
       deploy?: Deploy;
       /** The filename deployed now, which `deploy` replaces. */
@@ -249,10 +253,7 @@ function planBot(
   const deploy = { file: config.file, filename: botFilename(key, code, config.file) };
   const declared = declaredBot(key, config);
   const identity = { system: PLUMB_SYSTEM, value: key };
-  const access = {
-    ...(config.policy ? { policy: config.policy } : {}),
-    admin: config.admin === true,
-  };
+  const access = accessOf(config);
   if (!current) {
     return {
       change: { kind: '+', key, bot: { ...declared, identifier: [identity] }, ...access, deploy },
@@ -293,18 +294,21 @@ function planBot(
   };
 }
 
+/** The membership's policy, its parameters and `admin`, as the config declares them. */
+const accessOf = ({ policy, parameters, admin }: BotConfig) => ({
+  ...(policy ? { policy } : {}),
+  ...(policy && parameters ? { parameters } : {}),
+  admin: admin === true,
+});
+
 /** The membership's policy and `admin`, where they differ from the config. */
 function accessFields(
   membership: ProjectMembership,
   config: BotConfig,
   policyIds: Record<string, string>,
 ): string[] {
-  const policy = config.policy && policyIds[config.policy];
-  const policyChanged = config.policy
-    ? !policy || membership.accessPolicy?.reference !== `AccessPolicy/${policy}`
-    : membership.accessPolicy !== undefined;
   return [
-    policyChanged && 'accessPolicy',
+    bindingChanged(membership, config.policy, config.parameters, policyIds) && 'accessPolicy',
     (membership.admin === true) !== (config.admin === true) && 'admin',
   ].filter((f) => typeof f === 'string');
 }
@@ -359,7 +363,7 @@ async function createBot(
   const created = await medplum.post<Bot>(`admin/projects/${medplum.getProject()?.id}/bot`, {
     name: change.bot.name,
     runtimeVersion: change.bot.runtimeVersion,
-    ...(accessPolicy ? { accessPolicy } : {}),
+    ...(accessPolicy && !change.parameters ? { accessPolicy } : {}),
   });
   const membership = await medplum.searchOne('ProjectMembership', {
     profile: `Bot/${created.id}`,
@@ -372,7 +376,9 @@ async function createBot(
       kind: '~',
       id: created.id as string,
       membership: membership.id as string,
-      fields: change.admin ? ['admin'] : [],
+      fields: [change.admin && 'admin', change.parameters && 'accessPolicy'].filter(
+        (f) => typeof f === 'string',
+      ),
       adopt: true,
       bot: { ...created, ...change.bot },
     },
@@ -399,15 +405,13 @@ async function updateBot(
     operations.push({ op: 'add', path: '/identifier', value: change.bot.identifier });
   if (operations.length > 0) await medplum.patchResource('Bot', change.id, operations);
   if (change.fields.some((f) => f === 'accessPolicy' || f === 'admin')) {
-    const { accessPolicy: _, ...membership } = await medplum.readResource(
-      'ProjectMembership',
+    await writeMembership(
+      medplum,
       change.membership,
+      accessPolicy,
+      change.parameters,
+      change.admin,
     );
-    await medplum.updateResource({
-      ...membership,
-      ...(accessPolicy ? { accessPolicy } : {}),
-      admin: change.admin,
-    });
   }
   if (change.deploy) {
     await medplum.post(medplum.fhirUrl('Bot', change.id, '$deploy'), {
