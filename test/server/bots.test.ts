@@ -373,9 +373,16 @@ describe.skipIf(!server)('a policy with parameters', { timeout: 120_000 }, () =>
     writeFileSync(file, PROBE);
     const medplum = await connect(project);
     // An entry whose variable is left unset names no type, so it grants nothing.
+    // Medplum's axp-3 wants a criteria to begin with its entry's type, so a
+    // gated entry's criteria begins with the same variable.
     const policies = {
       accessPolicies: {
-        gated: { resource: [{ resourceType: '%grant1' }, { resourceType: '%grant2' }] },
+        gated: {
+          resource: [
+            { resourceType: '%grant1' },
+            { resourceType: '%grant2', criteria: '%grant2?status=final' },
+          ],
+        },
       },
     };
     await applyProject(await planProject(policies, medplum), medplum);

@@ -939,7 +939,9 @@ export default defineConfig({
   policy serves memberships that need different values. Medplum replaces
   each `%name` anywhere in the policy's text, so a variable can stand for a
   resource type (`{ resourceType: '%grant1' }`); one left unset names no type
-  and grants nothing. A value may hold no `"` or `\`, and no name may begin
+  and grants nothing. Such an entry's `criteria` begins with the same variable
+  (`'%grant1?status=final'`), since Medplum requires it to begin with the
+  entry's type when the policy is written. A value may hold no `"` or `\`, and no name may begin
   another, or Medplum's own `profile` and `patient`.
 - **An AccessPolicy is Medplum's own shape,** less `id` and `meta`, typed from
   `@medplum/fhirtypes`; its `name` is the key unless given.
