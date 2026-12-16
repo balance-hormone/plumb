@@ -280,6 +280,35 @@ describe('planClients', () => {
     expect(planClients(CLIENTS, held, { deploy: 'p' })).toEqual({ changes: [], blocked: [] });
   });
 
+  test("a client's parameters must match its membership's access entry", () => {
+    const config: ProjectConfig = {
+      clients: { ci: { accessPolicy: 'deploy', parameters: { grant1: 'Patient' }, admin: true } },
+    };
+    const access = [
+      {
+        policy: { reference: 'AccessPolicy/p' },
+        parameter: [{ name: 'grant1', valueString: 'Patient' }],
+      },
+    ];
+    expect(
+      planClients(config, [client('c', 'ci', { admin: true, access }, 'ci')], { deploy: 'p' }),
+    ).toEqual({
+      changes: [],
+      blocked: [],
+    });
+    const other = [
+      {
+        policy: { reference: 'AccessPolicy/p' },
+        parameter: [{ name: 'grant1', valueString: 'Task' }],
+      },
+    ];
+    expect(
+      planClients(config, [client('c', 'ci', { admin: true, access: other }, 'ci')], {
+        deploy: 'p',
+      }).changes,
+    ).toMatchObject([{ fields: ['accessPolicy'], parameters: { grant1: 'Patient' } }]);
+  });
+
   test("updates a renamed client, and its membership's policy and admin, in place", () => {
     const held = [
       client('c', 'renamed', { admin: false }, 'ci'),

@@ -122,6 +122,32 @@ describe('planHeld', () => {
     expect(change).toMatchObject({ kind: '~', fields: ['accessPolicy'] });
   });
 
+  test('parameters bind the policy as one access entry, in name order', () => {
+    const config = {
+      reminder: { ...(CONFIG.reminder as BotConfig), parameters: { b: 'Task', a: 'Patient' } },
+    };
+    const access = [
+      {
+        policy: { reference: 'AccessPolicy/sender-id' },
+        parameter: [
+          { name: 'a', valueString: 'Patient' },
+          { name: 'b', valueString: 'Task' },
+        ],
+      },
+    ];
+    const bound = held('reminder', {}, { accessPolicy: undefined, access });
+    expect(planHeld(config, [bound], POLICIES, BASE).changes).toEqual([]);
+    const [unbound] = planHeld(config, [held('reminder')], POLICIES, BASE).changes;
+    expect(unbound).toMatchObject({
+      kind: '~',
+      fields: ['accessPolicy'],
+      parameters: { a: 'Patient' },
+    });
+    const [stale] = planHeld(CONFIG, [bound], POLICIES, BASE).changes;
+    expect(stale).toMatchObject({ kind: '~', fields: ['accessPolicy'] });
+    expect(stale).not.toHaveProperty('parameters');
+  });
+
   test('untagged-bot without --adopt; with it, the bot gains the identifier', () => {
     const untagged = held(undefined, { id: 'legacy', name: 'reminder' });
     expect(planHeld(CONFIG, [untagged], POLICIES, BASE).blocked).toMatchObject([

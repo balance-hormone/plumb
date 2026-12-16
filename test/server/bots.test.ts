@@ -358,3 +358,55 @@ describe.skipIf(!server)('a policy grants bots by key', { timeout: 120_000 }, ()
     ).rejects.toThrow(/^(Not found|Forbidden)$/);
   });
 });
+
+// Tries a search of each type as the bot's own membership, the identity its policy governs.
+const PROBE = `exports.handler = async (medplum) => {
+  const attempt = (type) => medplum.searchResources(type, '_count=1').then(() => 'ok', (e) => e.message);
+  return { Patient: await attempt('Patient'), Observation: await attempt('Observation') };
+};`;
+
+describe.skipIf(!server)('a policy with parameters', { timeout: 120_000 }, () => {
+  test("binds one policy per membership, and Medplum fills each variable from the bot's value", async () => {
+    const project = await newProject();
+    const dir = mkdtempSync(join(tmpdir(), 'plumb-bot-parameters-'));
+    const file = join(dir, 'probe.cjs');
+    writeFileSync(file, PROBE);
+    const medplum = await connect(project);
+    // An entry whose variable is left unset names no type, so it grants nothing.
+    // Medplum's axp-3 wants a criteria to begin with its entry's type, so a
+    // gated entry's criteria begins with the same variable.
+    const policies = {
+      accessPolicies: {
+        gated: {
+          resource: [
+            { resourceType: '%grant1' },
+            { resourceType: '%grant2', criteria: '%grant2?status=final' },
+          ],
+        },
+      },
+    };
+    await applyProject(await planProject(policies, medplum), medplum);
+    const bots = {
+      probe: {
+        file,
+        runtime: 'vmcontext',
+        policy: 'gated',
+        parameters: { grant1: 'Patient' },
+      } as BotConfig,
+    };
+    await applyBots(await planBots(medplum, bots), medplum);
+    const bot = (await medplum.searchOne('Bot', { identifier: `${PLUMB_SYSTEM}|probe` })) as Bot;
+    const membership = (await medplum.searchOne('ProjectMembership', {
+      profile: `Bot/${bot.id}`,
+    })) as ProjectMembership;
+    expect(membership.accessPolicy).toBeUndefined();
+    expect(membership.access?.[0]?.parameter).toEqual([{ name: 'grant1', valueString: 'Patient' }]);
+    expect((await planBots(medplum, bots)).changes).toEqual([]);
+
+    const result = await medplum.executeBot(bot.id as string, {}, 'application/json');
+    expect(result).toMatchObject({
+      Patient: 'ok',
+      Observation: expect.stringMatching(/Forbidden/),
+    });
+  });
+});

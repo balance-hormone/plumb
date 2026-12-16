@@ -293,6 +293,9 @@ Against the Docker Medplum server, in a project of its own per test file:
   validated against, and stamped with, the configured default.
 - **A created client works:** it logs in, and its membership has the
   configured policy and `admin`.
+- **Policy parameters take effect:** a bot whose policy grants
+  `{ resourceType: '%grant1' }` and `%grant2`, given `grant1: 'Patient'`,
+  reads Patient and is refused Observation, and a second plan is empty.
 - **A super-admin field is reported, never written:** a config cannot declare
   `strictMode`, and the plan reports the live value.
 - **Secrets:** an `{ env }` secret is set, then left alone while its value is

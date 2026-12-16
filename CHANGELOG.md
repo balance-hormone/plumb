@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Bots and clients may give a policy's parameters.** `parameters` beside a
+  bot's `policy` or a client's `accessPolicy` binds the policy as the
+  membership's `access` entry, carrying them, so one policy serves
+  memberships that need different values. `push` now also replaces an
+  `access` list held on a membership it manages; before, it set only
+  `accessPolicy`. The config refuses a parameter without a policy, a value
+  holding `"` or `\`, and a name that begins another or `profile` and
+  `patient`, since Medplum substitutes them into the policy's text in turn.
+
 ## 0.22.0 (2026-10-23)
 
 A profile output's OperationDefinition changes, so the next `push` updates it.

@@ -116,6 +116,8 @@ export interface BotConfig {
   timeout?: number;
   /** The key in `project.accessPolicies` of the bot's own membership's policy. */
   policy?: string;
+  /** Values for the policy's `%name` variables; see {@link PolicyParameters}. */
+  parameters?: PolicyParameters;
   /** The keys in `project.secrets` the bot reads. */
   secrets?: string[];
   /** A schedule, as Medplum's five-field `cronString`. */
@@ -218,9 +220,22 @@ export interface ProjectConfig {
     profileType: (typeof PROFILE_TYPES)[number];
     accessPolicy: string;
   }[];
-  /** Client applications by key, with their membership's policy key and `admin`. */
-  clients?: Record<string, { accessPolicy?: string; admin?: boolean }>;
+  /** Client applications by key, with their membership's policy key, its parameters and `admin`. */
+  clients?: Record<
+    string,
+    { accessPolicy?: string; parameters?: PolicyParameters; admin?: boolean }
+  >;
 }
+
+/**
+ * Values for a policy's `%name` variables, by name. With them the membership
+ * holds the policy as an `access` entry instead of `accessPolicy`, so one
+ * policy can serve memberships that need different values. Medplum replaces
+ * each `%name` anywhere in the policy's JSON, unescaped and unanchored, so a
+ * value may hold no `"` or `\`, and no name may begin another or Medplum's
+ * own `profile` and `patient`.
+ */
+export type PolicyParameters = Record<string, string>;
 
 export type Settings = Record<string, string | boolean | number>;
 
@@ -1072,7 +1087,7 @@ function checkClients(clients: unknown, checkPolicyKey: CheckPolicyKey): ConfigE
     const at = `project.clients.${key}`;
     if (!isObject(client)) return [notObject(at)];
     const errors: ConfigError[] = Object.keys(client)
-      .filter((field) => field !== 'accessPolicy' && field !== 'admin')
+      .filter((field) => !['accessPolicy', 'parameters', 'admin'].includes(field))
       .map((field) => ({
         code: 'unknown-key',
         path: `${at}.${field}`,
@@ -1081,6 +1096,11 @@ function checkClients(clients: unknown, checkPolicyKey: CheckPolicyKey): ConfigE
     if (client.accessPolicy !== undefined) {
       errors.push(...checkPolicyKey(client.accessPolicy, `${at}.accessPolicy`));
     }
+    errors.push(
+      ...parameterProblems(client.parameters, client.accessPolicy, 'accessPolicy').map(
+        toError('invalid-type', at),
+      ),
+    );
     if (client.admin !== undefined && typeof client.admin !== 'boolean') {
       errors.push({
         code: 'invalid-type',
@@ -1113,6 +1133,7 @@ const BOT_FIELDS: Record<keyof BotConfig, [(value: unknown) => boolean, string]>
   runtime: [oneOf(['awslambda', 'vmcontext', 'fission']), 'awslambda, vmcontext or fission'],
   timeout: [(v) => Number.isInteger(v) && (v as number) > 0, 'a whole number of seconds'],
   policy: [isText, 'a key in project.accessPolicies'],
+  parameters: [isObject, 'an object of variable names and values'],
   secrets: [isListOf(isText), 'a list of keys in project.secrets'],
   cron: [isText, 'a five-field cron schedule'],
   runAsUser: [isBoolean, 'true or false'],
@@ -1237,6 +1258,50 @@ function checkBot(bot: Record<string, unknown>, project: Record<string, unknown>
       'publicWebhook',
       'needs a policy: Medplum answers a webhook to a bot without one with a 403',
     ]);
+  }
+  if (isObject(bot.parameters))
+    problems.push(...parameterProblems(bot.parameters, bot.policy, 'policy'));
+  return problems;
+}
+
+// Medplum adds these to every membership's parameters.
+const MEDPLUM_PARAMETERS = ['profile', 'patient'];
+const PARAMETER_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+/**
+ * What is wrong with a membership's policy parameters. Medplum substitutes
+ * them into the policy's JSON text in turn, so a name that begins another
+ * would rewrite part of it, and a quote or backslash would break the JSON.
+ */
+function parameterProblems(parameters: unknown, policy: unknown, policyField: string): Problem[] {
+  if (parameters === undefined) return [];
+  if (!isObject(parameters))
+    return [['parameters', 'must be an object of variable names and values']];
+  const problems: Problem[] = [];
+  if (policy === undefined) {
+    problems.push(['parameters', `need a ${policyField}: they are values for its variables`]);
+  }
+  const names = Object.keys(parameters);
+  for (const [name, value] of Object.entries(parameters)) {
+    const at = `parameters.${name}`;
+    if (!PARAMETER_NAME.test(name)) {
+      problems.push([at, 'must be named with letters, digits, _ or -, starting with a letter']);
+    }
+    if (!isText(value) || /["\\]/.test(value as string)) {
+      problems.push([
+        at,
+        'must be text with no " or \\: Medplum writes it into the policy unescaped',
+      ]);
+    }
+    const clash = [...names.filter((other) => other !== name), ...MEDPLUM_PARAMETERS].find(
+      (other) => other.startsWith(name) || name.startsWith(other),
+    );
+    if (clash !== undefined) {
+      problems.push([
+        at,
+        `and "${clash}" begin alike, so Medplum would replace one inside the other`,
+      ]);
+    }
   }
   return problems;
 }
