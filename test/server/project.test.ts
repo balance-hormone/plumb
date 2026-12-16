@@ -14,7 +14,13 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { CHECKER_BUILD } from '../../src/checker/bundle.js';
 import type { PlumbConfig, ProjectConfig } from '../../src/config.js';
 import { fetchPackages } from '../../src/packages.js';
-import { applyProject, PLUMB_SYSTEM, type ProjectOptions, planProject } from '../../src/project.js';
+import {
+  applyProject,
+  CHECKER_KEY,
+  PLUMB_SYSTEM,
+  type ProjectOptions,
+  planProject,
+} from '../../src/project.js';
 import { type PushOptions, push } from '../../src/push.js';
 import { connect, server } from './medplum.js';
 import { linkProject, newProject, type TestProject } from './setup.js';
@@ -192,7 +198,10 @@ describe.skipIf(!server)(
       // A fresh login each time, so the second read is not the first one's cache.
       const policies = async () => {
         const medplum = await connect(project);
-        return (await medplum.searchResources('AccessPolicy', { _count: '100' })).filter(tagOf);
+        // The checker's policy is the checker step's, which a dry run still installs (#278).
+        return (await medplum.searchResources('AccessPolicy', { _count: '100' })).filter(
+          (p) => tagOf(p) !== undefined && tagOf(p) !== CHECKER_KEY,
+        );
       };
       expect(await policies()).toEqual([]);
 

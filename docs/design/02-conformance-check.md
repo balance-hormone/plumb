@@ -174,8 +174,8 @@ Refusing to load: fix or migrate them first, or see `plumb validate --env prod`.
    deployed with `$deploy`). This is not a tightening change, so it is not
    gated. It needs an admin membership that can write Bot and AccessPolicy.
    `push` creates the checker's AccessPolicy too (read on the checked types
-   and StructureDefinition, nothing else), and updates it when the selected
-   profiles' types change. The deployed filename,
+   and StructureDefinition, nothing else), tagged `checker`, and updates it
+   when the selected profiles' types change or the tag is missing. The deployed filename,
    `plumb-checker-<version>-<hash>.cjs`, is recorded on the Bot by
    `$deploy`, so the bundle is redeployed only when it changes.
 2. **Plan:** the StructureDefinitions of the selected profiles and their

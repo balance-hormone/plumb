@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **The checker's AccessPolicy carries Plumb's tag,** `checker`, as its bot
+  its identifier, so a project's policy listing reads it as Plumb's. `push`
+  tags one installed before this in place, keeping its id; `--prune` never
+  removes it; and `checker` is refused as a `project.accessPolicies` key, as
+  it is in `bots` (#297).
+
 ## 0.23.0 (2026-12-15)
 
 - **Bots and clients may give a policy's parameters.** `parameters` beside a

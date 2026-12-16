@@ -12,7 +12,8 @@ As built in v0.12, these details differ from or add to the text below:
 - **`secret`, `headers` and `maxAttempts` on a bot's Subscription are
   errors,** since Medplum applies them only to URL delivery (#168).
 - **The key `checker` is Plumb's own** checker bot's, so a config cannot use
-  it (#169).
+  it (#169), and its AccessPolicy's tag, so neither can a policy, and
+  `--prune` keeps it (#297).
 - **An untagged bot matching by name is `untagged-bot`** until `--adopt`, as
   `shadowed-bot` names two with one identifier (#169).
 - **A removed bot with no schedule is reported, not planned,** so `--check`

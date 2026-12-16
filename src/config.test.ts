@@ -664,6 +664,11 @@ describe('project', () => {
     ]);
   });
 
+  test("a policy keyed checker is refused: the key is Plumb's own checker policy's", () => {
+    const result = withProject(`{ accessPolicies: { checker: {} } }`);
+    expect(paths(result)).toEqual([['invalid-type', 'project.accessPolicies.checker']]);
+  });
+
   test('invalid-setting, for a value that is not a string, boolean or number', () => {
     const result = withProject(
       `{ settings: { ok: 'yes', list: ['a'], nested: { a: 1 }, none: null, inf: Infinity } }`,
