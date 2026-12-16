@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.23.0 (2026-12-15)
 
 - **Bots and clients may give a policy's parameters.** `parameters` beside a
   bot's `policy` or a client's `accessPolicy` binds the policy as the
@@ -10,6 +10,7 @@
   `accessPolicy`. The config refuses a parameter without a policy, a value
   holding `"` or `\`, and a name that begins another or `profile` and
   `patient`, since Medplum substitutes them into the policy's text in turn.
+  A gated entry's `criteria` begins with the same variable (#295).
 
 ## 0.22.0 (2026-10-23)
 
