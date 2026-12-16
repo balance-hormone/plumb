@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.24.0 (2026-12-16)
 
 - **The checker's AccessPolicy carries Plumb's tag,** `checker`, as its bot
   its identifier, so a project's policy listing reads it as Plumb's. `push`
